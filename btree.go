@@ -121,6 +121,27 @@ func (m *Map[K, V]) Min() (k K, v V, ok bool) { return m.a().Min() }
 // Max returns the entry with the largest key.
 func (m *Map[K, V]) Max() (k K, v V, ok bool) { return m.a().Max() }
 
+// Ascend calls fn for every entry in ascending key order, stopping when fn
+// returns false. See aug.Map.Ascend.
+func (m *Map[K, V]) Ascend(fn func(K, V) bool) { m.a().Ascend(fn) }
+
+// AscendFrom calls fn for every entry with key >= ge, in ascending order.
+func (m *Map[K, V]) AscendFrom(ge K, fn func(K, V) bool) { m.a().AscendFrom(ge, fn) }
+
+// AscendRange calls fn for every entry with ge <= key < lt, in ascending
+// order.
+func (m *Map[K, V]) AscendRange(ge, lt K, fn func(K, V) bool) { m.a().AscendRange(ge, lt, fn) }
+
+// Descend calls fn for every entry in descending key order.
+func (m *Map[K, V]) Descend(fn func(K, V) bool) { m.a().Descend(fn) }
+
+// DescendFrom calls fn for every entry with key <= le, in descending order.
+func (m *Map[K, V]) DescendFrom(le K, fn func(K, V) bool) { m.a().DescendFrom(le, fn) }
+
+// DescendRange calls fn for every entry with gt < key <= le, in descending
+// order.
+func (m *Map[K, V]) DescendRange(le, gt K, fn func(K, V) bool) { m.a().DescendRange(le, gt, fn) }
+
 // Set is an ordered set of items of type T.
 type Set[T any] Map[T, struct{}]
 
@@ -217,6 +238,29 @@ func (s *Set[T]) Max() (item T, ok bool) {
 	item, _, ok = s.m().Max()
 	return item, ok
 }
+
+func itemFn[T any](fn func(T) bool) func(T, struct{}) bool {
+	return func(item T, _ struct{}) bool { return fn(item) }
+}
+
+// Ascend calls fn for every item in ascending order, stopping when fn
+// returns false.
+func (s *Set[T]) Ascend(fn func(T) bool) { s.m().Ascend(itemFn(fn)) }
+
+// AscendFrom calls fn for every item >= ge, in ascending order.
+func (s *Set[T]) AscendFrom(ge T, fn func(T) bool) { s.m().AscendFrom(ge, itemFn(fn)) }
+
+// AscendRange calls fn for every item in [ge, lt), in ascending order.
+func (s *Set[T]) AscendRange(ge, lt T, fn func(T) bool) { s.m().AscendRange(ge, lt, itemFn(fn)) }
+
+// Descend calls fn for every item in descending order.
+func (s *Set[T]) Descend(fn func(T) bool) { s.m().Descend(itemFn(fn)) }
+
+// DescendFrom calls fn for every item <= le, in descending order.
+func (s *Set[T]) DescendFrom(le T, fn func(T) bool) { s.m().DescendFrom(le, itemFn(fn)) }
+
+// DescendRange calls fn for every item in (gt, le], in descending order.
+func (s *Set[T]) DescendRange(le, gt T, fn func(T) bool) { s.m().DescendRange(le, gt, itemFn(fn)) }
 
 func keys[T any](seq iter.Seq2[T, struct{}]) iter.Seq[T] {
 	return func(yield func(T) bool) {
