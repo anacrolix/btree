@@ -21,8 +21,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
-	"github.com/ajwerner/btree/interval"
+	"github.com/anacrolix/btree/aug"
+	"github.com/anacrolix/btree/interval"
 )
 
 // span is [lo, hi) when hi > lo and the point lo when hi == lo.

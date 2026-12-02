@@ -22,7 +22,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 // maxOf is a Monoid (not a Group) tracking the largest value.

@@ -1,6 +1,6 @@
 # btree
 
-[![GoDoc](https://pkg.go.dev/badge/github.com/ajwerner/btree)](https://pkg.go.dev/github.com/ajwerner/btree)
+[![GoDoc](https://pkg.go.dev/badge/github.com/anacrolix/btree)](https://pkg.go.dev/github.com/anacrolix/btree)
 ![Beta](https://img.shields.io/badge/status-beta-yellow)
 
 A Go generic library providing copy-on-write B-tree data structures including maps, sets, interval trees, and order-statistic trees. All variants share a common augmented B-tree implementation (package `aug`) and support O(1) lazy cloning, a configurable degree, and pluggable node free lists.

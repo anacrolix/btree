@@ -15,7 +15,7 @@
 
 package interval
 
-import "github.com/ajwerner/btree/aug"
+import "github.com/anacrolix/btree/aug"
 
 type subtreeBound[K any] struct {
 	keyBound[K]

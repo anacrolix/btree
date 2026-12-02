@@ -18,7 +18,7 @@ package interval
 import (
 	"sort"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 // Span is a query: the keys a search asks about. It is separate from the

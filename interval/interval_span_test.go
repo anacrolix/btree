@@ -24,7 +24,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 const maxEntries = 2*aug.DefaultDegree - 1
