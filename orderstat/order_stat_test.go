@@ -22,7 +22,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 func TestOrderStatTree(t *testing.T) {

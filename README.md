@@ -1,6 +1,6 @@
 # btree
 
-[![GoDoc](https://pkg.go.dev/badge/github.com/ajwerner/btree)](https://pkg.go.dev/github.com/ajwerner/btree)
+[![GoDoc](https://pkg.go.dev/badge/github.com/anacrolix/btree)](https://pkg.go.dev/github.com/anacrolix/btree)
 ![Beta](https://img.shields.io/badge/status-beta-yellow)
 
 A Go generic library providing copy-on-write B-tree data structures including maps, sets, interval trees, and order-statistic trees. All variants share a common augmented B-tree implementation (package `aug`) and support O(1) lazy cloning, a configurable degree, and pluggable node free lists.
@@ -50,6 +50,19 @@ The `orderstat` package provides order-statistic trees: `Rank(key)` (the number 
 ## Custom augmentations
 
 Describe an augmentation as a `CommutativeMonoid` (an `Identity`, a per-entry contribution and a commutative, associative `Combine`; add `Uncombine` for O(1) removals) and build the map with `aug.NewMonoid(cmp, m)`. Ready-made pieces: `aug.Count`, `aug.Sum(f)`, and `aug.PairOf(a, b)` to keep several side by side. A `MonoidMap` answers `Total()`, `Prefix(key)` and `Aggregate(lo, hi)`, and its iterators and cursors answer `Prefix()` and `SeekPrefix(pred)`, which descends once to the first entry whose inclusive prefix satisfies a predicate that turns from false to true at most once (selection by rank, by cumulative weight, and so on). See `Example_customAugmentation` in package `aug`. Augmentations that are not monoids (the interval tree's upper bound) implement `aug.Updater` directly with `aug.New`.
+
+## Benchmarks
+
+The [`bench/`](bench/) submodule (`github.com/anacrolix/btree/bench`) compares this library against [tidwall/btree](https://github.com/tidwall/btree) and [google/btree](https://github.com/google/btree) across four benchmark groups:
+
+| Group | Source |
+|---|---|
+| `BenchmarkGoogle` | Ported from `google/btree` test suite |
+| `BenchmarkTidwall` | Ported from `tidwall/btree-benchmark` |
+| `BenchmarkErigon` | Access patterns from erigon (by tree size) |
+| `BenchmarkLocal` | Original benchmarks for cursor and upsert operations |
+
+**[Interactive chart](https://anacrolix.github.io/btree/)** — runtime, B/op, and allocs/op per benchmark, updated on each push to main.
 
 ## License
 

@@ -18,7 +18,7 @@ import (
 	"cmp"
 	"fmt"
 
-	"github.com/ajwerner/btree/orderstat"
+	"github.com/anacrolix/btree/orderstat"
 )
 
 func Example() {

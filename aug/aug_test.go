@@ -20,7 +20,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 // countingFreeList wraps a FreeList and counts traffic.

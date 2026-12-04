@@ -191,12 +191,20 @@ func (n *Node[K, V, A]) clone(c *config[K, V, A]) *Node[K, V, A] {
 // insertAt inserts the entry at index and, for a non-leaf node, the child
 // at index+1.
 func (n *Node[K, V, A]) insertAt(index int, k K, v V, child *Node[K, V, A]) {
-	n.keys = append(n.keys, k)
-	copy(n.keys[index+1:], n.keys[index:])
-	n.keys[index] = k
-	n.values = append(n.values, v)
-	copy(n.values[index+1:], n.values[index:])
-	n.values[index] = v
+	// Nodes have capacity for maxEntries and full nodes are split before
+	// an insert reaches them, so reslicing stays within capacity. Inserting
+	// at the end, as sequential keys always do, skips the copies.
+	l := len(n.keys)
+	keys := n.keys[:l+1]
+	values := n.values[:l+1]
+	if index < l {
+		copy(keys[index+1:], keys[index:l])
+		copy(values[index+1:], values[index:l])
+	}
+	keys[index] = k
+	values[index] = v
+	n.keys = keys
+	n.values = values
 	if !n.IsLeaf() {
 		n.children = append(n.children, nil)
 		copy(n.children[index+2:], n.children[index+1:])
@@ -301,11 +309,16 @@ func (n *Node[K, V, A]) find(c *config[K, V, A], item K) (index int, found bool)
 func (n *Node[K, V, A]) findCmp(cmp func(K, K) int, item K) (index int, found bool) {
 	// Logic copied from sort.Search. Inlining this gave
 	// an 11% speedup on BenchmarkBTreeDeleteInsert.
-	i, j := 0, len(n.keys)
+	// Search a local copy of the slice header: cmp is an indirect call, so
+	// n.keys would otherwise be reloaded from the node (pointer and length)
+	// after every comparison, and the bounds check on keys[h] could not be
+	// proven away.
+	keys := n.keys
+	i, j := 0, len(keys)
 	for i < j {
 		h := int(uint(i+j) >> 1) // avoid overflow when computing h
 		// i ≤ h < j
-		c := cmp(item, n.keys[h])
+		c := cmp(item, keys[h])
 		if c < 0 {
 			j = h
 		} else if c > 0 {

@@ -20,7 +20,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 // TestSeekPrefixNonMonotone checks that a predicate that breaks the

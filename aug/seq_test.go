@@ -21,7 +21,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ajwerner/btree/aug"
+	"github.com/anacrolix/btree/aug"
 )
 
 func TestSeq(t *testing.T) {
