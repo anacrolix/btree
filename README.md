@@ -39,6 +39,14 @@ The `aug` package exposes the tree with a per-node augmentation of type `A` main
 
 Against google/btree v1.1.3 at equal degree, point operations (insert, get, delete, seek and scan) are at parity or ahead by 5-15% with a comparison function, and ahead by 20-25% with `NewOrdered` for keys that support `<` (ints, strings, floats). On a scheduler-shaped workload (clone a 20k-entry map with 24-byte keys, move 200 entries to new keys, release the clone) a round takes 50 µs with delete + upsert and 42 µs through a `Cursor`, against 53 µs for google/btree at degree 16, with two allocations per round. Numbers and method are in `docs/review-2026-09-29.md`.
 
+The `bench/` directory is a separate module that runs the same benchmarks and correctness tests against this package (`New` and `NewOrdered`), tidwall/btree and google/btree through a common adapter:
+
+```
+cd bench
+go test -bench . -benchmem -count 6 | tee bench.txt
+benchstat -col /impl bench.txt          # or: go run ./cmd/benchchart < bench.txt > chart.html
+```
+
 ## Interval Trees
 
 The `interval` package provides interval trees for efficiently finding all intervals that overlap a query. Stored intervals are described by `Bounds` (how to read a start and end from your type); queries are `Span`s built with `HalfOpen(start, end)` or `Point(key)`, so asking about a range never requires building a stored object. `Overlaps(span)` returns an `OverlapIterator` whose `Next` always means the next overlap and whose `Seek(span)` reuses it for the next query; `Overlapping(span)` is the range-over-func form.
