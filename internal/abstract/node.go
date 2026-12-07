@@ -336,7 +336,14 @@ func (n *Node[K, V, A]) updateOn(cfg *Config[K, V, A], action Action, k K, affec
 // was replaced and false if an item was inserted. Also returns whether the
 // node's upper bound changes.
 func (n *Node[K, V, A]) insert(cfg *config[K, V, A], item K, value V) (replacedK K, replacedV V, replaced, newBound bool) {
-	i, found := n.find(cfg.cmp, item)
+	// Not cfg.find: see the comment there.
+	var i int
+	var found bool
+	if cfg.search != nil {
+		i, found = cfg.search(n, item)
+	} else {
+		i, found = n.find(cfg.cmp, item)
+	}
 	if found {
 		replacedV = n.values[i]
 		replacedK = n.keys[i]
@@ -533,7 +540,13 @@ func (n *Node[K, V, A]) rebalanceOrMerge(
 func (n *Node[K, V, A]) remove(
 	cfg *config[K, V, A], item K,
 ) (outK K, outV V, found, newBound bool) {
-	i, found := n.find(cfg.cmp, item)
+	// Not cfg.find: see the comment there.
+	var i int
+	if cfg.search != nil {
+		i, found = cfg.search(n, item)
+	} else {
+		i, found = n.find(cfg.cmp, item)
+	}
 	if n.IsLeaf() {
 		if found {
 			outK, outV, _ = n.removeAt(i)
@@ -586,8 +599,8 @@ func (n *Node[K, V, A]) ascendAll(fn func(K, V) bool) bool {
 }
 
 // ascendFrom calls fn for all key-value pairs with key >= ge in ascending order.
-func (n *Node[K, V, A]) ascendFrom(cmp func(K, K) int, ge K, fn func(K, V) bool) bool {
-	idx, found := n.find(cmp, ge)
+func (n *Node[K, V, A]) ascendFrom(cfg *Config[K, V, A], ge K, fn func(K, V) bool) bool {
+	idx, found := cfg.find(n, ge)
 	if n.IsLeaf() {
 		for i := int16(idx); i < n.count; i++ {
 			if !fn(n.keys[i], n.values[i]) {
@@ -597,7 +610,7 @@ func (n *Node[K, V, A]) ascendFrom(cmp func(K, K) int, ge K, fn func(K, V) bool)
 		return true
 	}
 	if !found {
-		if !n.children[idx].ascendFrom(cmp, ge, fn) {
+		if !n.children[idx].ascendFrom(cfg, ge, fn) {
 			return false
 		}
 	}
@@ -613,11 +626,11 @@ func (n *Node[K, V, A]) ascendFrom(cmp func(K, K) int, ge K, fn func(K, V) bool)
 }
 
 // ascendRange calls fn for all key-value pairs with ge <= key < lt in ascending order.
-func (n *Node[K, V, A]) ascendRange(cmp func(K, K) int, ge, lt K, fn func(K, V) bool) bool {
-	idx, found := n.find(cmp, ge)
+func (n *Node[K, V, A]) ascendRange(cfg *Config[K, V, A], ge, lt K, fn func(K, V) bool) bool {
+	idx, found := cfg.find(n, ge)
 	if n.IsLeaf() {
 		for i := int16(idx); i < n.count; i++ {
-			if cmp(n.keys[i], lt) >= 0 {
+			if cfg.cmp(n.keys[i], lt) >= 0 {
 				return true
 			}
 			if !fn(n.keys[i], n.values[i]) {
@@ -627,18 +640,18 @@ func (n *Node[K, V, A]) ascendRange(cmp func(K, K) int, ge, lt K, fn func(K, V) 
 		return true
 	}
 	if !found {
-		if !n.children[idx].ascendRange(cmp, ge, lt, fn) {
+		if !n.children[idx].ascendRange(cfg, ge, lt, fn) {
 			return false
 		}
 	}
 	for i := int16(idx); i < n.count; i++ {
-		if cmp(n.keys[i], lt) >= 0 {
+		if cfg.cmp(n.keys[i], lt) >= 0 {
 			return true
 		}
 		if !fn(n.keys[i], n.values[i]) {
 			return false
 		}
-		if !n.children[i+1].ascendRange(cmp, ge, lt, fn) {
+		if !n.children[i+1].ascendRange(cfg, ge, lt, fn) {
 			return false
 		}
 	}
@@ -670,8 +683,8 @@ func (n *Node[K, V, A]) descendAll(fn func(K, V) bool) bool {
 }
 
 // descendFrom calls fn for all key-value pairs with key <= le in descending order.
-func (n *Node[K, V, A]) descendFrom(cmp func(K, K) int, le K, fn func(K, V) bool) bool {
-	idx, found := n.find(cmp, le)
+func (n *Node[K, V, A]) descendFrom(cfg *Config[K, V, A], le K, fn func(K, V) bool) bool {
+	idx, found := cfg.find(n, le)
 	if n.IsLeaf() {
 		start := int16(idx - 1)
 		if found {
@@ -700,7 +713,7 @@ func (n *Node[K, V, A]) descendFrom(cmp func(K, K) int, le K, fn func(K, V) bool
 			}
 		}
 	} else {
-		if !n.children[idx].descendFrom(cmp, le, fn) {
+		if !n.children[idx].descendFrom(cfg, le, fn) {
 			return false
 		}
 		for i := int16(idx - 1); i >= 0; i-- {
@@ -716,10 +729,10 @@ func (n *Node[K, V, A]) descendFrom(cmp func(K, K) int, le K, fn func(K, V) bool
 }
 
 // descendLowerBound calls fn for all key-value pairs with key > gt in descending order.
-func (n *Node[K, V, A]) descendLowerBound(cmp func(K, K) int, gt K, fn func(K, V) bool) bool {
+func (n *Node[K, V, A]) descendLowerBound(cfg *Config[K, V, A], gt K, fn func(K, V) bool) bool {
 	if n.IsLeaf() {
 		for i := n.count - 1; i >= 0; i-- {
-			if cmp(n.keys[i], gt) <= 0 {
+			if cfg.cmp(n.keys[i], gt) <= 0 {
 				return true
 			}
 			if !fn(n.keys[i], n.values[i]) {
@@ -728,17 +741,17 @@ func (n *Node[K, V, A]) descendLowerBound(cmp func(K, K) int, gt K, fn func(K, V
 		}
 		return true
 	}
-	if !n.children[n.count].descendLowerBound(cmp, gt, fn) {
+	if !n.children[n.count].descendLowerBound(cfg, gt, fn) {
 		return false
 	}
 	for i := n.count - 1; i >= 0; i-- {
-		if cmp(n.keys[i], gt) <= 0 {
+		if cfg.cmp(n.keys[i], gt) <= 0 {
 			return true
 		}
 		if !fn(n.keys[i], n.values[i]) {
 			return false
 		}
-		if !n.children[i].descendLowerBound(cmp, gt, fn) {
+		if !n.children[i].descendLowerBound(cfg, gt, fn) {
 			return false
 		}
 	}
@@ -746,15 +759,15 @@ func (n *Node[K, V, A]) descendLowerBound(cmp func(K, K) int, gt K, fn func(K, V
 }
 
 // descendRange calls fn for all key-value pairs with gt < key <= le in descending order.
-func (n *Node[K, V, A]) descendRange(cmp func(K, K) int, le, gt K, fn func(K, V) bool) bool {
-	idx, found := n.find(cmp, le)
+func (n *Node[K, V, A]) descendRange(cfg *Config[K, V, A], le, gt K, fn func(K, V) bool) bool {
+	idx, found := cfg.find(n, le)
 	if n.IsLeaf() {
 		start := int16(idx - 1)
 		if found {
 			start = int16(idx)
 		}
 		for i := start; i >= 0; i-- {
-			if cmp(n.keys[i], gt) <= 0 {
+			if cfg.cmp(n.keys[i], gt) <= 0 {
 				return true
 			}
 			if !fn(n.keys[i], n.values[i]) {
@@ -767,32 +780,32 @@ func (n *Node[K, V, A]) descendRange(cmp func(K, K) int, le, gt K, fn func(K, V)
 		if !fn(n.keys[idx], n.values[idx]) {
 			return false
 		}
-		if !n.children[idx].descendLowerBound(cmp, gt, fn) {
+		if !n.children[idx].descendLowerBound(cfg, gt, fn) {
 			return false
 		}
 		for i := int16(idx - 1); i >= 0; i-- {
-			if cmp(n.keys[i], gt) <= 0 {
+			if cfg.cmp(n.keys[i], gt) <= 0 {
 				return true
 			}
 			if !fn(n.keys[i], n.values[i]) {
 				return false
 			}
-			if !n.children[i].descendLowerBound(cmp, gt, fn) {
+			if !n.children[i].descendLowerBound(cfg, gt, fn) {
 				return false
 			}
 		}
 	} else {
-		if !n.children[idx].descendRange(cmp, le, gt, fn) {
+		if !n.children[idx].descendRange(cfg, le, gt, fn) {
 			return false
 		}
 		for i := int16(idx - 1); i >= 0; i-- {
-			if cmp(n.keys[i], gt) <= 0 {
+			if cfg.cmp(n.keys[i], gt) <= 0 {
 				return true
 			}
 			if !fn(n.keys[i], n.values[i]) {
 				return false
 			}
-			if !n.children[i].descendLowerBound(cmp, gt, fn) {
+			if !n.children[i].descendLowerBound(cfg, gt, fn) {
 				return false
 			}
 		}

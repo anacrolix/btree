@@ -23,6 +23,27 @@ type Config[K, V, A any] struct {
 	Updater Updater[K, V, A]
 
 	cmp func(K, K) int
+
+	// search, if non-nil, replaces the cmp-driven binary search within a
+	// node. It must agree with cmp. It exists so that key types with a
+	// natural order can be searched with comparisons the compiler inlines,
+	// paying one indirect call per node rather than one per comparison.
+	search func(*Node[K, V, A], K) (index int, found bool)
+}
+
+// find returns the index at which key is, or would be inserted, in n, and
+// whether it is present.
+//
+// This method is too large for the compiler to inline, so it costs a call per
+// node. The range walks use it, since they search once per level and then
+// iterate. Get, insert, remove and the iterator seeks instead repeat its body
+// in place, which keeps Node.find inlined into them as it was before search
+// existed.
+func (c *Config[K, V, A]) find(n *Node[K, V, A], key K) (index int, found bool) {
+	if c.search != nil {
+		return c.search(n, key)
+	}
+	return n.find(c.cmp, key)
 }
 
 // Updater is used to update the augmentation of the node when the subtree

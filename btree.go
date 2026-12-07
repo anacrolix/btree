@@ -14,7 +14,11 @@
 
 package btree
 
-import "github.com/anacrolix/btree/internal/abstract"
+import (
+	"cmp"
+
+	"github.com/anacrolix/btree/internal/abstract"
+)
 
 // Map is a ordered map from K to V.
 type Map[K, V any] struct {
@@ -25,6 +29,18 @@ type Map[K, V any] struct {
 func MakeMap[K, V any](cmp func(K, K) int) Map[K, V] {
 	return Map[K, V]{
 		Map: abstract.MakeMap[K, V, struct{}](cmp, nil),
+	}
+}
+
+// MakeOrderedMap constructs a new Map whose keys are ordered by cmp.Compare.
+//
+// It is equivalent to MakeMap[K, V](cmp.Compare[K]) but faster: lookups,
+// inserts, deletes and seeks compare keys directly rather than through a
+// comparison function. Prefer it whenever the key type's natural order is the
+// order you want.
+func MakeOrderedMap[K cmp.Ordered, V any]() Map[K, V] {
+	return Map[K, V]{
+		Map: abstract.MakeOrderedMap[K, V, struct{}](nil),
 	}
 }
 
@@ -39,6 +55,12 @@ type Set[T any] Map[T, struct{}]
 // MakeSet constructs a new Set with the provided comparison function.
 func MakeSet[T any](cmp func(T, T) int) Set[T] {
 	return (Set[T])(MakeMap[T, struct{}](cmp))
+}
+
+// MakeOrderedSet constructs a new Set whose items are ordered by cmp.Compare.
+// See MakeOrderedMap.
+func MakeOrderedSet[T cmp.Ordered]() Set[T] {
+	return (Set[T])(MakeOrderedMap[T, struct{}]())
 }
 
 // Clone clones the Set, lazily. It does so in constant time.

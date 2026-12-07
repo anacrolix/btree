@@ -229,3 +229,79 @@ func BenchmarkStructKeySeekGEBySize(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkOrdered compares MakeMap(cmp.Compare) against MakeOrderedMap on
+// the same workloads. The two build identical trees; the only difference is
+// how keys are compared while searching within a node.
+func BenchmarkOrdered(b *testing.B) {
+	type impl[K cmp.Ordered] struct {
+		name string
+		make func() Map[K, int]
+	}
+	intImpls := []impl[int]{
+		{"compare", func() Map[int, int] { return MakeMap[int, int](cmp.Compare) }},
+		{"ordered", MakeOrderedMap[int, int]},
+	}
+	stringImpls := []impl[string]{
+		{"compare", func() Map[string, int] { return MakeMap[string, int](cmp.Compare) }},
+		{"ordered", MakeOrderedMap[string, int]},
+	}
+	for _, n := range benchSizes {
+		size := fmt.Sprintf("n=%d", n)
+		for _, impl := range intImpls {
+			m := impl.make()
+			for i := range n {
+				m.Upsert(i, i)
+			}
+			b.Run("Get/"+size+"/"+impl.name, func(b *testing.B) {
+				for b.Loop() {
+					for i := range n {
+						_, _ = m.Get(i)
+					}
+				}
+			})
+			b.Run("SeekGE/"+size+"/"+impl.name, func(b *testing.B) {
+				for b.Loop() {
+					it := m.Iterator()
+					for i := range n {
+						it.SeekGE(i)
+						_ = it.Cur()
+					}
+				}
+			})
+			b.Run("Upsert/"+size+"/"+impl.name, func(b *testing.B) {
+				for b.Loop() {
+					m := impl.make()
+					for i := range n {
+						m.Upsert(i, i)
+					}
+				}
+			})
+			b.Run("Delete/"+size+"/"+impl.name, func(b *testing.B) {
+				for b.Loop() {
+					mc := m.Clone()
+					for i := range n {
+						mc.Delete(i)
+					}
+				}
+			})
+		}
+		keys := make([]string, n)
+		for i := range keys {
+			keys[i] = fmt.Sprintf("key-%08d", i)
+		}
+		for _, impl := range stringImpls {
+			m := impl.make()
+			for i, k := range keys {
+				m.Upsert(k, i)
+			}
+			b.Run("GetString/"+size+"/"+impl.name, func(b *testing.B) {
+				for b.Loop() {
+					for _, k := range keys {
+						_, _ = m.Get(k)
+					}
+				}
+			})
+		}
+	}
+}

@@ -164,7 +164,14 @@ func (t *Map[K, V, A]) Len() int {
 func (t *Map[K, V, A]) Get(k K) (v V, ok bool) {
 	n := t.root
 	for n != nil {
-		i, found := n.find(t.cfg.cmp, k)
+		// Not cfg.find: see the comment there.
+		var i int
+		var found bool
+		if t.cfg.search != nil {
+			i, found = t.cfg.search(n, k)
+		} else {
+			i, found = n.find(t.cfg.cmp, k)
+		}
 		if found {
 			return n.values[i], true
 		}
@@ -188,7 +195,7 @@ func (t *Map[K, V, A]) Ascend(fn func(K, V) bool) {
 // Iteration stops when fn returns false.
 func (t *Map[K, V, A]) AscendFrom(ge K, fn func(K, V) bool) {
 	if t.root != nil {
-		t.root.ascendFrom(t.cfg.cmp, ge, fn)
+		t.root.ascendFrom(&t.cfg.Config, ge, fn)
 	}
 }
 
@@ -196,7 +203,7 @@ func (t *Map[K, V, A]) AscendFrom(ge K, fn func(K, V) bool) {
 // Iteration stops when fn returns false.
 func (t *Map[K, V, A]) AscendRange(ge, lt K, fn func(K, V) bool) {
 	if t.root != nil {
-		t.root.ascendRange(t.cfg.cmp, ge, lt, fn)
+		t.root.ascendRange(&t.cfg.Config, ge, lt, fn)
 	}
 }
 
@@ -212,7 +219,7 @@ func (t *Map[K, V, A]) Descend(fn func(K, V) bool) {
 // Iteration stops when fn returns false.
 func (t *Map[K, V, A]) DescendFrom(le K, fn func(K, V) bool) {
 	if t.root != nil {
-		t.root.descendFrom(t.cfg.cmp, le, fn)
+		t.root.descendFrom(&t.cfg.Config, le, fn)
 	}
 }
 
@@ -220,7 +227,7 @@ func (t *Map[K, V, A]) DescendFrom(le K, fn func(K, V) bool) {
 // Iteration stops when fn returns false.
 func (t *Map[K, V, A]) DescendRange(le, gt K, fn func(K, V) bool) {
 	if t.root != nil {
-		t.root.descendRange(t.cfg.cmp, le, gt, fn)
+		t.root.descendRange(&t.cfg.Config, le, gt, fn)
 	}
 }
 
