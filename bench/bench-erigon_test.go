@@ -12,8 +12,11 @@ import (
 // Key differences between implementations that these benchmarks expose:
 //   - ajwerner: O(1) lazy clone via reference counting; native bidirectional
 //     iterator with zero allocations; SeekGE is a true tree walk.
-//   - tidwall/google: Clone is a full O(n) copy; NewCursor snapshots all items
-//     into a slice (O(n) alloc), so cursor benchmarks include that cost.
+//   - tidwall: O(1) lazy clone via Copy (copy-on-write); native bidirectional
+//     iterator (MapIter) that allocates its descent stack; Seek is a tree walk.
+//   - google: the adapter's Clone is a full O(n) copy and NewCursor snapshots
+//     all items into a slice (O(n) alloc), so its clone and cursor benchmarks
+//     include that cost.
 func BenchmarkErigon(b *testing.B) {
 	var benchSizes = []int{100, 1_000, 10_000, 100_000}
 
@@ -67,8 +70,9 @@ func BenchmarkErigon(b *testing.B) {
 	// IterateAscBySize: full ascending scan via cursor.
 	// Primary access pattern in db/state (dirty file lists, merge decisions)
 	// and versionmap (scanning all write versions for a key). For ajwerner the
-	// cursor is a live iterator with zero allocations; tidwall and google pay
-	// an O(n) snapshot cost at NewCursor time.
+	// cursor is a live iterator with zero allocations; tidwall's is a live
+	// iterator that allocates its stack; google pays an O(n) snapshot cost at
+	// NewCursor time.
 	b.Run("IterateAscBySize", func(b *testing.B) {
 		for _, n := range benchSizes {
 			b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
@@ -118,9 +122,9 @@ func BenchmarkErigon(b *testing.B) {
 
 	// SeekGEBySize: n sequential SeekGE calls covering all keys.
 	// versionmap (execution/state) does a SeekGE per txn-index lookup;
-	// kvcache does a SeekGE per storage-key cache probe. For tidwall and
-	// google, NewCursor snapshots the tree so SeekGE is a binary search on
-	// a slice; ajwerner walks the live tree.
+	// kvcache does a SeekGE per storage-key cache probe. For google,
+	// NewCursor snapshots the tree so SeekGE is a binary search on a slice;
+	// ajwerner and tidwall walk the live tree.
 	b.Run("SeekGEBySize", func(b *testing.B) {
 		for _, n := range benchSizes {
 			b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
@@ -144,11 +148,10 @@ func BenchmarkErigon(b *testing.B) {
 		}
 	})
 
-	// CloneBySize: O(1) clone (ajwerner) vs full copy (tidwall, google),
-	// followed by one insert to trigger copy-on-write for ajwerner.
+	// CloneBySize: O(1) lazy clone (ajwerner, tidwall) vs full copy (google's
+	// adapter), followed by one insert to trigger copy-on-write.
 	// db/state clones dirty-file maps before each merge pass so the original
-	// remains visible to concurrent readers. This is the most direct benchmark
-	// of ajwerner's key structural advantage over the other two.
+	// remains visible to concurrent readers.
 	b.Run("CloneBySize", func(b *testing.B) {
 		for _, n := range benchSizes {
 			b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
@@ -161,7 +164,7 @@ func BenchmarkErigon(b *testing.B) {
 						b.ReportAllocs()
 						for b.Loop() {
 							c := tr.Clone()
-							c.Insert(n) // trigger copy-on-write for ajwerner
+							c.Insert(n) // trigger copy-on-write
 						}
 					})
 				}

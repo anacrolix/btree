@@ -37,8 +37,8 @@ type BTree interface {
 	Get(k int) bool
 	Len() int
 	Reset()
-	Clone() BTree     // ajwerner uses O(1) lazy clone; others perform a full copy
-	NewCursor() Cursor // ajwerner uses a native iterator; others use a snapshot slice
+	Clone() BTree      // ajwerner and tidwall clone lazily (copy-on-write); google's adapter performs a full copy
+	NewCursor() Cursor // ajwerner and tidwall use their native iterators; google uses a snapshot slice
 	Seek(k int) bool   // true if any item >= k exists
 	Ascend(fn func(k int) bool)
 	Descend(fn func(k int) bool)
@@ -53,8 +53,8 @@ type BTree interface {
 }
 
 // Cursor supports bidirectional navigation and seeking within a tree.
-// ajwerner's implementation is a live iterator; tidwall's and google's are
-// snapshot-backed (populated at NewCursor time) since their APIs are
+// ajwerner's and tidwall's implementations are live iterators over the tree;
+// google's is snapshot-backed (populated at NewCursor time) since its API is
 // callback-based with no native bidirectional cursor.
 type Cursor interface {
 	First()
@@ -90,8 +90,8 @@ func (a *ajwernerAdapter) Delete(k int) bool {
 }
 
 func (a *ajwernerAdapter) Get(k int) bool { _, ok := a.m.Get(k); return ok }
-func (a *ajwernerAdapter) Len() int        { return a.m.Len() }
-func (a *ajwernerAdapter) Reset()          { a.m.Reset() }
+func (a *ajwernerAdapter) Len() int       { return a.m.Len() }
+func (a *ajwernerAdapter) Reset()         { a.m.Reset() }
 
 func (a *ajwernerAdapter) Clone() BTree {
 	return &ajwernerAdapter{m: a.m.Clone()}
@@ -176,47 +176,10 @@ func (a *ajwernerAdapter) DeleteMax() (int, bool) {
 // ===== tidwall/btree adapter =====
 
 type tidwallAdapter struct {
-	m tidwallbtree.Map[int, struct{}]
+	m *tidwallbtree.Map[int, struct{}]
 }
 
-func newTidwall() BTree { return &tidwallAdapter{} }
-
-// sliceCursor is a snapshot-backed cursor for trees without a native
-// bidirectional iterator. Items are collected at construction time.
-type sliceCursor struct {
-	items []int
-	pos   int // valid range: [0, len-1]; -1 = before-first; len = after-last
-}
-
-func newSliceCursor(items []int) *sliceCursor {
-	return &sliceCursor{items: items, pos: -1}
-}
-
-func (c *sliceCursor) First() { c.pos = 0 }
-func (c *sliceCursor) Last()  { c.pos = len(c.items) - 1 }
-
-func (c *sliceCursor) SeekGE(k int) {
-	c.pos = sort.SearchInts(c.items, k) // first index where items[pos] >= k
-}
-
-func (c *sliceCursor) SeekLT(k int) {
-	c.pos = sort.SearchInts(c.items, k) - 1 // last index where items[pos] < k
-}
-
-func (c *sliceCursor) Next() {
-	if c.pos < len(c.items) {
-		c.pos++
-	}
-}
-
-func (c *sliceCursor) Prev() {
-	if c.pos > -1 {
-		c.pos--
-	}
-}
-
-func (c *sliceCursor) Valid() bool { return c.pos >= 0 && c.pos < len(c.items) }
-func (c *sliceCursor) Cur() int    { return c.items[c.pos] }
+func newTidwall() BTree { return &tidwallAdapter{m: new(tidwallbtree.Map[int, struct{}])} }
 
 func (a *tidwallAdapter) Insert(k int) { a.m.Set(k, struct{}{}) }
 
@@ -226,8 +189,8 @@ func (a *tidwallAdapter) Delete(k int) bool {
 }
 
 func (a *tidwallAdapter) Get(k int) bool { _, ok := a.m.Get(k); return ok }
-func (a *tidwallAdapter) Len() int        { return a.m.Len() }
-func (a *tidwallAdapter) Reset()          { a.m = tidwallbtree.Map[int, struct{}]{} }
+func (a *tidwallAdapter) Len() int       { return a.m.Len() }
+func (a *tidwallAdapter) Reset()         { a.m = new(tidwallbtree.Map[int, struct{}]) }
 
 func (a *tidwallAdapter) Seek(k int) bool {
 	var found bool
@@ -282,18 +245,112 @@ func (a *tidwallAdapter) Upsert(k int) (overwrote bool) {
 }
 
 func (a *tidwallAdapter) NewCursor() Cursor {
-	var items []int
-	a.m.Scan(func(k int, _ struct{}) bool { items = append(items, k); return true })
-	return newSliceCursor(items)
+	return &tidwallCursor{it: a.m.Iter()}
 }
 
+// Clone uses tidwall's native copy-on-write Copy, which is O(1) like
+// ajwerner's Clone: nodes are shared until either tree mutates them.
 func (a *tidwallAdapter) Clone() BTree {
-	clone := &tidwallAdapter{}
-	a.m.Scan(func(k int, v struct{}) bool { clone.m.Set(k, v); return true })
-	return clone
+	return &tidwallAdapter{m: a.m.Copy()}
 }
+
+// tidwallCursor wraps tidwall's native MapIter, a live iterator over the
+// tree. The position is tracked here rather than relying on MapIter's own
+// handling of stepping off either end, so that Next from before-first lands
+// on the first item and Prev from after-last lands on the last, matching the
+// other cursors.
+type tidwallCursor struct {
+	it  tidwallbtree.MapIter[int, struct{}]
+	pos int8 // cursorBefore, cursorValid or cursorAfter
+}
+
+const (
+	cursorBefore int8 = iota - 1
+	cursorValid
+	cursorAfter
+)
+
+func (c *tidwallCursor) set(ok bool, miss int8) {
+	if ok {
+		c.pos = cursorValid
+	} else {
+		c.pos = miss
+	}
+}
+
+func (c *tidwallCursor) First()       { c.set(c.it.First(), cursorAfter) }
+func (c *tidwallCursor) Last()        { c.set(c.it.Last(), cursorBefore) }
+func (c *tidwallCursor) SeekGE(k int) { c.set(c.it.Seek(k), cursorAfter) }
+
+// SeekLT positions at the last item < k. MapIter only seeks to >= k, so step
+// back one from there, or start from the last item if nothing is >= k.
+func (c *tidwallCursor) SeekLT(k int) {
+	if c.it.Seek(k) {
+		c.set(c.it.Prev(), cursorBefore)
+	} else {
+		c.Last()
+	}
+}
+
+func (c *tidwallCursor) Next() {
+	switch c.pos {
+	case cursorBefore:
+		c.First()
+	case cursorValid:
+		c.set(c.it.Next(), cursorAfter)
+	}
+}
+
+func (c *tidwallCursor) Prev() {
+	switch c.pos {
+	case cursorAfter:
+		c.Last()
+	case cursorValid:
+		c.set(c.it.Prev(), cursorBefore)
+	}
+}
+
+func (c *tidwallCursor) Valid() bool { return c.pos == cursorValid }
+func (c *tidwallCursor) Cur() int    { return c.it.Key() }
 
 // ===== google/btree adapter =====
+
+// sliceCursor is a snapshot-backed cursor for trees without a native
+// bidirectional iterator. Items are collected at construction time.
+type sliceCursor struct {
+	items []int
+	pos   int // valid range: [0, len-1]; -1 = before-first; len = after-last
+}
+
+func newSliceCursor(items []int) *sliceCursor {
+	return &sliceCursor{items: items, pos: -1}
+}
+
+func (c *sliceCursor) First() { c.pos = 0 }
+func (c *sliceCursor) Last()  { c.pos = len(c.items) - 1 }
+
+func (c *sliceCursor) SeekGE(k int) {
+	c.pos = sort.SearchInts(c.items, k) // first index where items[pos] >= k
+}
+
+func (c *sliceCursor) SeekLT(k int) {
+	c.pos = sort.SearchInts(c.items, k) - 1 // last index where items[pos] < k
+}
+
+func (c *sliceCursor) Next() {
+	if c.pos < len(c.items) {
+		c.pos++
+	}
+}
+
+func (c *sliceCursor) Prev() {
+	if c.pos > -1 {
+		c.pos--
+	}
+}
+
+func (c *sliceCursor) Valid() bool { return c.pos >= 0 && c.pos < len(c.items) }
+func (c *sliceCursor) Cur() int    { return c.items[c.pos] }
 
 type googleAdapter struct {
 	t    *googlebtree.BTreeG[int]
@@ -313,8 +370,8 @@ func (a *googleAdapter) Delete(k int) bool {
 }
 
 func (a *googleAdapter) Get(k int) bool { _, ok := a.t.Get(k); return ok }
-func (a *googleAdapter) Len() int        { return a.t.Len() }
-func (a *googleAdapter) Reset()          { a.t = googlebtree.NewG(32, a.less) }
+func (a *googleAdapter) Len() int       { return a.t.Len() }
+func (a *googleAdapter) Reset()         { a.t = googlebtree.NewG(32, a.less) }
 
 func (a *googleAdapter) Seek(k int) bool {
 	var found bool
@@ -412,7 +469,7 @@ func allrev(t BTree) []int {
 	return out
 }
 
-func ascendRange(t BTree, from, to int, fn func(int) bool) { t.AscendRange(from, to, fn) }
+func ascendRange(t BTree, from, to int, fn func(int) bool)  { t.AscendRange(from, to, fn) }
 func descendRange(t BTree, from, to int, fn func(int) bool) { t.DescendRange(from, to, fn) }
 
 func ascendLessThan(t BTree, to int, fn func(int) bool) {
@@ -424,7 +481,7 @@ func ascendLessThan(t BTree, to int, fn func(int) bool) {
 	})
 }
 
-func descendLessOrEqual(t BTree, to int, fn func(int) bool) { t.DescendFrom(to, fn) }
+func descendLessOrEqual(t BTree, to int, fn func(int) bool)     { t.DescendFrom(to, fn) }
 func ascendGreaterOrEqual(t BTree, from int, fn func(int) bool) { t.AscendFrom(from, fn) }
 
 func descendGreaterThan(t BTree, from int, fn func(int) bool) {
