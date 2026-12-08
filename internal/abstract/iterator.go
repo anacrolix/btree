@@ -47,7 +47,14 @@ func (i *Iterator[K, V, A]) SeekGE(key K) {
 	}
 	ll := i.lowLevel()
 	for {
-		pos, found := i.node.find(i.r.cfg.cmp, key)
+		// Not cfg.find: see the comment there.
+		var pos int
+		var found bool
+		if i.r.cfg.search != nil {
+			pos, found = i.r.cfg.search(i.node, key)
+		} else {
+			pos, found = i.node.find(i.r.cfg.cmp, key)
+		}
 		i.pos = int16(pos)
 		if found {
 			return
@@ -70,7 +77,14 @@ func (i *Iterator[K, V, A]) SeekLT(key K) {
 	}
 	ll := i.lowLevel()
 	for {
-		pos, found := i.node.find(i.r.cfg.cmp, key)
+		// Not cfg.find: see the comment there.
+		var pos int
+		var found bool
+		if i.r.cfg.search != nil {
+			pos, found = i.r.cfg.search(i.node, key)
+		} else {
+			pos, found = i.node.find(i.r.cfg.cmp, key)
+		}
 		i.pos = int16(pos)
 		if found || i.node.IsLeaf() {
 			i.Prev()
