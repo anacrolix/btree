@@ -65,8 +65,8 @@ func BenchmarkGoogle(b *testing.B) {
 	})
 
 	// DeleteInsertCloneOnce clones once then measures steady-state delete+insert.
-	// For ajwerner this triggers copy-on-write on first mutation;
-	// tidwall and google pay the full copy cost upfront in Clone().
+	// For ajwerner and tidwall this triggers copy-on-write on first mutation;
+	// google's adapter pays the full copy cost upfront in Clone().
 	b.Run("DeleteInsertCloneOnce", func(b *testing.B) {
 		insertP := perm(benchmarkTreeSize)
 		for _, impl := range impls {

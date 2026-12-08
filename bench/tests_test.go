@@ -508,7 +508,8 @@ func TestRandomStress(t *testing.T) {
 }
 
 // TestCloneConcurrentOperations verifies that cloned trees are independent.
-// ajwerner uses O(1) lazy cloning; tidwall and google perform a full copy.
+// ajwerner and tidwall clone lazily (copy-on-write); google's adapter performs
+// a full copy.
 func TestCloneConcurrentOperations(t *testing.T) {
 	for _, impl := range impls {
 		t.Run(impl.name, func(t *testing.T) {
